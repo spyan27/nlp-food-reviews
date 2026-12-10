@@ -1,23 +1,20 @@
+from pathlib import Path
+
 import re
 import numpy as np
 import pandas as pd
 import textstat
-from sklearn.model_selection import train_test_split
 from sklearn.metrics import accuracy_score, f1_score, classification_report
 
-# 1. Load, filter (>=5 votes), dedupe, label (helpful = >50% of voters)
-df = pd.read_csv('Reviews.csv.xz')
-df = df[(df['HelpfulnessDenominator'] >= 5) &
-        (df['HelpfulnessNumerator'] <= df['HelpfulnessDenominator'])]
-df = df.drop_duplicates(subset='Text')
-df['helpful'] = (df['HelpfulnessNumerator'] / df['HelpfulnessDenominator'] > 0.5).astype(int)
+from make_split import get_splits
 
-# 2. Split 70/15/15, stratified
-train, temp = train_test_split(df, test_size=0.30, stratify=df['helpful'], random_state=42)
-dev, test = train_test_split(temp, test_size=0.50, stratify=temp['helpful'], random_state=42)
+# 1-2. Shared cleaning + splits (clean.py, make_split.py): >=5 votes, corrupt rows
+# and duplicate reviews dropped, HTML removed, helpful = >50% of voters.
+# train excludes dev; dev picks the cutoff; test is the shared test set.
+splits = get_splits()
+train, dev, test = splits["train"], splits["dev"], splits["test"]
 
 # 3. Features
-HTML = re.compile(r'<[^>]+>')
 TOK  = re.compile(r"[a-z']+")
 SPEC = re.compile(r'\$\s?\d+|\b\d+(?:\.\d+)?\s?(?:%|oz|lbs?|g|mg|grams?|calories|cups?|pack|count)?\b', re.I)
 COMP = re.compile(r'\b(?:than|compared (?:to|with)|instead of|similar to|unlike|better|worse|prefer)\b', re.I)
@@ -30,7 +27,7 @@ VAGUE_WORDS   = {'yummy', 'awesome', 'love', 'amazing', 'best', 'great', 'delici
 def featurize(texts):
     rows = []
     for t in texts:
-        clean = HTML.sub(' ', str(t))
+        clean = str(t)
         toks = TOK.findall(clean.lower())
         n = max(len(toks), 1)
         rows.append({
@@ -59,7 +56,12 @@ cutoff = grid[np.argmax([f1_score(dev['helpful'], s_dv >= t, average='macro') fo
 
 # 7. Evaluate
 pred = (score(X_te) >= cutoff).astype(int)
-print(f"n={len(df)}  helpful rate={df['helpful'].mean():.3f}")
+print(f"train={len(train)}  dev={len(dev)}  test={len(test)}  helpful rate={test['helpful'].mean():.3f}")
 print(f"majority baseline acc={test['helpful'].mean():.3f}  macro-F1={f1_score(test['helpful'], np.ones(len(test)), average='macro'):.3f}")
 print(f"rules test acc={accuracy_score(test['helpful'], pred):.3f}  macro-F1={f1_score(test['helpful'], pred, average='macro'):.3f}")
 print(classification_report(test['helpful'], pred, target_names=['not helpful', 'helpful']))
+
+# 8. Save test-set predictions for compare_results.ipynb
+out_dir = Path('results/rules')
+out_dir.mkdir(parents=True, exist_ok=True)
+pd.DataFrame({'Id': test['Id'], 'pred': pred}).to_csv(out_dir / 'test_predictions.csv', index=False)
