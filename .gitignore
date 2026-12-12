@@ -1,3 +1,6 @@
 Reviews.csv
 Reviews.zips
 .venv/
+__pycache__/
+.ipynb_checkpoints/
+.env

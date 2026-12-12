@@ -2,7 +2,7 @@
 Method 3: Claude as a zero-shot / few-shot / rubric-guided helpfulness classifier.
 
 Setup:
-    pip install anthropic pandas scikit-learn
+    pip install -r requirements.txt
     export ANTHROPIC_API_KEY=...        # never commit this
     python make_split.py                # once, creates splits/
 
@@ -14,11 +14,21 @@ Usage:
     python llm_classify.py run --strategy zero_shot --no-score   # ablation: hide star rating
     python llm_classify.py eval
 
+    # optional, for the cost comparison: time 50 calls per strategy (~$0.01 total).
+    # --timing writes to results/llm/timing/, which the scoring code never reads.
+    python llm_classify.py run --strategy zero_shot --limit 50 --timing
+
 Results are appended to results/llm/<run>.jsonl one review at a time, so a
 crashed or interrupted run picks up where it left off without re-paying.
+The saved runs are committed, so `eval` works without an API key.
+
+Each line of a run file: Id, raw model text, parsed pred (1 helpful,
+0 not_helpful, null if unparseable), input/output token counts (for cost),
+whether the model used a thinking block, stop_reason, and latency_s.
 """
 import argparse
 import json
+import time
 from pathlib import Path
 
 import anthropic
@@ -99,7 +109,7 @@ def run_name(strategy: str, include_score: bool, shots: int) -> str:
     return name
 
 
-def run(strategy: str, include_score: bool, n_shots: int, limit: int | None):
+def run(strategy: str, include_score: bool, n_shots: int, limit: int | None, timing: bool = False):
     df = load_labeled().set_index("Id", drop=False)
     sample = df.loc[pd.read_csv(SPLIT_DIR / "llm_sample_ids.csv").Id]
     if limit:
@@ -107,8 +117,9 @@ def run(strategy: str, include_score: bool, n_shots: int, limit: int | None):
     train = df.loc[pd.read_csv(SPLIT_DIR / "train_ids.csv").Id]
     shots = pick_shots(train, n_shots) if strategy == "few_shot" else None
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out = OUT_DIR / f"{run_name(strategy, include_score, n_shots)}.jsonl"
+    out_dir = OUT_DIR / "timing" if timing else OUT_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{run_name(strategy, include_score, n_shots)}.jsonl"
     done = set()
     if out.exists():
         done = {json.loads(line)["Id"] for line in out.open()}
@@ -119,6 +130,7 @@ def run(strategy: str, include_score: bool, n_shots: int, limit: int | None):
 
     with out.open("a") as f:
         for i, (_, row) in enumerate(todo.iterrows(), 1):
+            t0 = time.perf_counter()
             resp = client.messages.create(
                 model=MODEL,
                 max_tokens=1024,  # room for thinking; the answer itself is one word
@@ -127,6 +139,7 @@ def run(strategy: str, include_score: bool, n_shots: int, limit: int | None):
                 system=SYSTEM,
                 messages=build_messages(row, strategy, shots, include_score),
             )
+            latency = time.perf_counter() - t0
             # The model may return a thinking block before its answer, so
             # take only the text blocks.
             raw = "".join(b.text for b in resp.content if b.type == "text")
@@ -139,6 +152,7 @@ def run(strategy: str, include_score: bool, n_shots: int, limit: int | None):
                 "output_tokens": resp.usage.output_tokens,
                 "thought": thought,
                 "stop_reason": resp.stop_reason,
+                "latency_s": round(latency, 3),
             }) + "\n")
             f.flush()
             if i % 50 == 0:
@@ -189,11 +203,12 @@ def main():
     r.add_argument("--shots", type=int, default=6)
     r.add_argument("--no-score", action="store_true", help="hide the star rating from the prompt")
     r.add_argument("--limit", type=int, default=None, help="only run on N reviews (for testing)")
+    r.add_argument("--timing", action="store_true", help="write to results/llm/timing/ (latency measurement, not scored)")
     sub.add_parser("eval")
     args = ap.parse_args()
 
     if args.cmd == "run":
-        run(args.strategy, not args.no_score, args.shots, args.limit)
+        run(args.strategy, not args.no_score, args.shots, args.limit, args.timing)
     else:
         evaluate()
 

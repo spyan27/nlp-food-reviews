@@ -1,0 +1,7 @@
+,macro F1,labeled examples used,setup seconds,seconds per 1k reviews,USD per 1k reviews,USD spent,avg input tokens,avg output tokens
+logreg,0.708,32551,1.7719,0.0416,0.0,0.0,,
+llm_few_shot_6,0.697,6,0.0,,0.1399,0.0839,1327.4683,14.27
+llm_zero_shot_noscore,0.586,0,0.0,,0.0408,0.0245,328.4683,15.8967
+llm_zero_shot,0.584,0,0.0,,0.042,0.0252,338.4683,16.3128
+llm_rubric,0.547,0,0.0,,0.0633,0.038,456.4683,35.3983
+rules,0.533,5745,10.5264,0.2258,0.0,0.0,,

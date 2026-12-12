@@ -13,10 +13,10 @@ saved to splits/ as lists of review Ids. Methods load it with get_splits():
 
 Split layout (all stratified, SEED=42):
     all cleaned reviews
-    ├── train (80%)  -> train_ids.csv
-    │   └── dev (15% of train) -> dev_ids.csv   tune cutoffs / hyperparameters here
-    └── test  (20%)  -> test_ids.csv            final scores only
-        └── llm_sample (600, stratified on label x star rating) -> llm_sample_ids.csv
+    - train (80%) -> train_ids.csv
+        - dev (15% of train) -> dev_ids.csv: tune cutoffs / hyperparameters here
+    - test (20%) -> test_ids.csv: final scores only
+        - llm_sample (600, stratified on label x star rating) -> llm_sample_ids.csv
 
 get_splits()["train"] EXCLUDES the dev rows, so train/dev/test never overlap.
 """

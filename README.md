@@ -18,6 +18,8 @@ conda activate nlp
 pip install -r requirements.txt
 ```
 
+`textstat` (used by `rules.py`) downloads NLTK's `cmudict` the first time it runs, so that first run needs internet. To fetch it ahead of time: `python -c "import nltk; nltk.download('cmudict')"`.
+
 The data is the [Amazon Fine Food Reviews](https://www.kaggle.com/datasets/snap/amazon-fine-food-reviews) dataset. The full `Reviews.csv` is too large for GitHub, so the repo has the compressed `Reviews.csv.xz`, which pandas reads directly.
 
 Run everything (scripts and notebooks) from the repo root, since paths are relative to it.
@@ -66,11 +68,18 @@ Each method writes its predictions (`Id`, `pred`) to `results/` for the comparis
 | Rule-based | `python rules.py` | `results/rules/test_predictions.csv` |
 | LLM | `python llm_classify.py run --strategy zero_shot` (also `few_shot`, `rubric`, `--no-score`) | `results/llm/<run>.jsonl` |
 
-The LLM runs need `ANTHROPIC_API_KEY` set; never commit it. Runs resume where they left off, so an interrupted run doesn't pay twice. Try `--limit 20` first. `python llm_classify.py eval` prints per-run metrics and bias checks by star rating and review length.
+The LLM runs need `ANTHROPIC_API_KEY` set; never commit it. Runs resume where they left off, so an interrupted run doesn't pay twice. Try `--limit 20` first. All four scored runs are committed, so **`python llm_classify.py eval` works without an API key** and prints per-run metrics and bias checks by star rating and review length.
+
+`logistic_regression.ipynb` and `rules.py` also write `results/<method>/timing.json` (training and prediction time) for the cost comparison. To measure LLM latency without touching the scored runs: `python llm_classify.py run --strategy zero_shot --limit 50 --timing` (and the same for the other strategies), which writes to `results/llm/timing/`.
 
 ## Comparing results: `compare_results.ipynb`
 
-Loads every method's saved predictions and scores them on the same reviews: accuracy, F1 on the helpful class, and macro F1, next to an "always predict helpful" baseline.
+Loads every method's saved predictions and compares them on four axes:
+
+1. **Performance**: accuracy, F1 on the helpful class, and macro F1, next to an "always predict helpful" baseline
+2. **Cost**: labeled examples needed, setup time, time and dollars per 1,000 reviews (`results/comparison_cost.csv`, `.png`)
+3. **Agreement**: share of reviews where each pair of methods gives the same label, and Cohen's kappa (`results/comparison_agreement.csv`, `comparison_kappa.csv`, `comparison_agreement.png`)
+4. **Bias**: predicted vs actual helpful rate, and accuracy, by star rating and review length (`results/comparison_bias.csv`, `.png`)
 
 - On `llm_sample`, the only set every method was run on, all methods are compared.
 - On the full test set, logistic regression and rule-based are compared.

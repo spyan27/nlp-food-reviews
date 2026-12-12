@@ -1,3 +1,5 @@
+import json
+import time
 from pathlib import Path
 
 import re
@@ -39,7 +41,11 @@ def featurize(texts):
         })
     return pd.DataFrame(rows)
 
-X_tr, X_dv, X_te = (featurize(d['Text']) for d in (train, dev, test))
+# Timing for the cost comparison in compare_results.ipynb:
+# "fit" = everything that uses train/dev (features, scaling, cutoff search),
+# "predict" = featurizing and scoring the test set.
+t_fit = time.perf_counter()
+X_tr, X_dv = featurize(train['Text']), featurize(dev['Text'])
 
 # 4. Scale to [0, 1]: clip at 5th/95th percentile of train
 lo, hi = X_tr.quantile(0.05), X_tr.quantile(0.95)
@@ -53,9 +59,13 @@ score = lambda X: sum(w * scale(X)[c] for c, w in WEIGHTS.items())
 s_dv = score(X_dv)
 grid = np.quantile(s_dv, np.linspace(0.01, 0.99, 99))
 cutoff = grid[np.argmax([f1_score(dev['helpful'], s_dv >= t, average='macro') for t in grid])]
+fit_seconds = time.perf_counter() - t_fit
 
 # 7. Evaluate
+t_pred = time.perf_counter()
+X_te = featurize(test['Text'])
 pred = (score(X_te) >= cutoff).astype(int)
+predict_seconds = time.perf_counter() - t_pred
 print(f"train={len(train)}  dev={len(dev)}  test={len(test)}  helpful rate={test['helpful'].mean():.3f}")
 print(f"majority baseline acc={test['helpful'].mean():.3f}  macro-F1={f1_score(test['helpful'], np.ones(len(test)), average='macro'):.3f}")
 print(f"rules test acc={accuracy_score(test['helpful'], pred):.3f}  macro-F1={f1_score(test['helpful'], pred, average='macro'):.3f}")
@@ -65,3 +75,10 @@ print(classification_report(test['helpful'], pred, target_names=['not helpful', 
 out_dir = Path('results/rules')
 out_dir.mkdir(parents=True, exist_ok=True)
 pd.DataFrame({'Id': test['Id'], 'pred': pred}).to_csv(out_dir / 'test_predictions.csv', index=False)
+
+# 9. Save timing for the cost comparison in compare_results.ipynb
+(out_dir / 'timing.json').write_text(json.dumps({
+    'fit_seconds': fit_seconds,
+    'predict_seconds': predict_seconds,
+    'n_predicted': len(test),
+}, indent=2))
